@@ -2,6 +2,7 @@
 import { MODULES, makeItem } from './gear.js';
 import { MODELS, series, hourlyTimes } from './weather.js';
 import { uid } from './store.js';
+import { syncMeals } from './meals.js';
 
 // Módulos que la app puede decidir sola; el resto lo marca el encargado.
 export const AUTO_MODULES = ['camp', 'winter', 'alpine', 'glacier'];
@@ -137,6 +138,8 @@ export function syncGear(trip) {
     trip.gear.push({ ...makeItem(x.name, x.cat, 'p', x.weight), mod: 'wx', reason: x.reason });
   }
   trip.modules = ids;
+  // El plan de comidas sigue a las fechas de la salida.
+  syncMeals(trip, tripDateList(trip));
 }
 
 // ---------- Organización automática del grupo ----------

@@ -15,7 +15,7 @@ function load() {
 
 // Completa campos agregados en versiones posteriores.
 export function normalize(t) {
-  ['members', 'gear', 'ropes', 'cars', 'itinerary', 'modules'].forEach((k) => { if (!Array.isArray(t[k])) t[k] = []; });
+  ['members', 'gear', 'ropes', 'cars', 'itinerary', 'modules', 'meals'].forEach((k) => { if (!Array.isArray(t[k])) t[k] = []; });
   ['plan', 'org', 'drive', 'overrides', 'info'].forEach((k) => { if (!t[k] || typeof t[k] !== 'object') t[k] = {}; });
   return t;
 }

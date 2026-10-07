@@ -360,3 +360,11 @@ label.check { display: flex; align-items: center; gap: 8px; color: var(--text); 
 .install-card { border-color: color-mix(in srgb, var(--series-1) 45%, var(--border)); background: color-mix(in srgb, var(--series-1) 6%, var(--surface)); }
 .start-picker summary { cursor: pointer; color: var(--info); font-size: .9rem; }
 .start-picker .option { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+
+/* Comidas */
+.meals { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.meal { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.meal:first-child { border-top: 0; padding-top: 0; }
+.meal.done .gear-check b { color: var(--good); }
+.meal textarea { min-height: 0; font-size: .95rem; }
+.meal-meta select { width: auto; min-height: 36px; padding: 4px 8px; font-size: .85rem; max-width: 100%; }

@@ -5,6 +5,7 @@ import { createMap, parseGPX, drawTrack, profileChart, wireProfile, toDMS } from
 import { searchPlaces, placeDetails, surroundings, bestRoute, hikingRoute, elevationAt } from './places.js';
 import { AUTO_MODULES, MANUAL_MODULES, detect, activeModules, syncGear, autoOrganize, recommend } from './auto.js';
 import * as drive from './drive.js';
+import { MEAL_TYPES, MEAL_ORDER, mealLabels, sortMeals, syncMeals } from './meals.js';
 import { TripSync } from './sync.js';
 import { FIREBASE_CONFIG, DRIVE_CLIENT_ID } from './config.js';
 
@@ -102,6 +103,7 @@ const memberFromProfile = (p) => ({ id: uid(), name: p.name, phone: p.phone, eme
 const TABS = [
   ['salida', 'Salida'],
   ['equipo', 'Mi equipo'],
+  ['comidas', 'Comidas'],
   ['grupo', 'Grupo'],
   ['clima', 'Clima'],
   ['mapa', 'Mapa'],
@@ -426,7 +428,7 @@ function renderTrip(trip, tab) {
   <main class="wrap" id="tab"></main>`;
   if (trip.syncId) setDot($('#sync-dot'), syncStatus[trip.syncId]);
   const el = $('#tab');
-  ({ salida: tabInfo, equipo: tabMyGear, grupo: tabGroup, clima: tabWeather, mapa: tabMap, aviso: tabPlan, fotos: tabPhotos })[tab](trip, el);
+  ({ salida: tabInfo, equipo: tabMyGear, comidas: tabMeals, grupo: tabGroup, clima: tabWeather, mapa: tabMap, aviso: tabPlan, fotos: tabPhotos })[tab](trip, el);
   $('.tabs .active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   if (!enriching.has(trip.id)) enrich(trip);
 }
@@ -799,6 +801,111 @@ function tabMyGear(trip, el) {
     trip.gear.push({ id: uid(), name: e.target.name.value.trim(), cat: 'Otros', scope: 'p', weight: 0, checks: {}, mod: 'custom', owner: myId });
     save();
     tabMyGear(trip, el);
+  });
+}
+
+// --- Comidas: Desayuno 1, Almuerzo 1… con detalle, responsable y check ---
+const MEAL_SCOPES = { p: 'Cada uno lleva la suya', c: 'Una por cordada', g: 'Una para todo el grupo' };
+
+function tabMeals(trip, el) {
+  if (!trip.meals?.length && trip.date) { syncMeals(trip, tripDates(trip)); if (canAuto(trip)) save(); else saveLocal(); }
+  const myId = me(trip);
+  const mine = myMember(trip);
+  const myRope = mine ? ropeOfMember(trip, myId) : null;
+  const going = trip.members.filter((m) => m.rsvp !== 'no');
+  const ropes = ropesOf(trip);
+  const labels = mealLabels(trip);
+  const name = (id) => firstName(trip.members.find((m) => m.id === id)?.name || '');
+  // Lo que me toca marcar en cada comida.
+  const myCheck = (m) => (m.scope === 'p' ? !!m.checks?.[myId] : m.scope === 'c' ? !!(myRope && m.checks?.[ropeKey(myRope)]) : !!m.checked);
+  // Lista para todos.
+  const allDone = (m) => (m.scope === 'p' ? going.length > 0 && going.every((x) => m.checks?.[x.id])
+    : m.scope === 'c' ? ropes.every((r) => m.checks?.[ropeKey(r)]) : !!m.checked);
+  const ready = trip.meals.filter(allDone).length;
+  const mineDone = trip.meals.filter(myCheck).length;
+  const days = [...new Set(trip.meals.map((m) => m.day))];
+  const dates = tripDates(trip);
+
+  const status = (m) => {
+    if (m.scope === 'p') return `${going.filter((x) => m.checks?.[x.id]).length}/${going.length} listos`;
+    if (m.scope === 'c') {
+      if (!trip.ropes.length) return m.checks?.[ropeKey(ropes[0])] ? 'lista' : 'pendiente';
+      return ropes.map((r) => `${esc(ropeLabel(r))} ${m.checks?.[ropeKey(r)] ? '✓' : '–'}`).join(' · ');
+    }
+    return m.assignee ? `lleva ${esc(name(m.assignee))}` : 'sin asignar';
+  };
+  const card = (m) => `<li class="meal ${allDone(m) ? 'done' : ''}">
+    <div class="row gap">
+      <label class="gear-check"><input type="checkbox" data-meal="${m.id}" ${myCheck(m) ? 'checked' : ''} ${m.scope !== 'g' && !mine ? 'disabled' : ''}>
+        <span class="grow"><b>${MEAL_TYPES[m.type]?.icon || '🍽️'} ${esc(labels[m.id])}</b><span class="small muted"> · ${status(m)}</span></span></label>
+      <button class="icon-btn small" data-del-meal="${m.id}" aria-label="Quitar comida">×</button>
+    </div>
+    <textarea data-detail="${m.id}" rows="2" placeholder="${esc(MEAL_TYPES[m.type]?.hint || '¿Qué es?')}">${esc(m.detail || '')}</textarea>
+    <div class="row gap wrap-row meal-meta">
+      <select data-scope="${m.id}" aria-label="Quién la lleva">${Object.entries(MEAL_SCOPES).map(([k, v]) => `<option value="${k}" ${m.scope === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      ${m.scope === 'g' ? `<select data-assignee="${m.id}" aria-label="Responsable"><option value="">¿Quién la lleva?</option>${going.map((x) => `<option value="${x.id}" ${m.assignee === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    </div>
+  </li>`;
+
+  el.innerHTML = `
+  <section class="card sticky-summary">
+    <div class="row between"><b>Comidas listas · ${ready}/${trip.meals.length}</b>${mine ? `<span class="small">Tuyas: ${mineDone}/${trip.meals.length}</span>` : ''}</div>
+    <div class="progress big"><i style="width:${trip.meals.length ? Math.round((ready / trip.meals.length) * 100) : 0}%"></i></div>
+    <p class="small muted">Escriban qué es cada comida y marquen el check cuando la tengan comprada y empacada.</p>
+  </section>
+  ${days.map((d) => `<section class="card">
+    <h3>Día ${dates.indexOf(d) >= 0 ? dates.indexOf(d) + 1 : ''} · ${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'short' })}</h3>
+    <ul class="meals">${trip.meals.filter((m) => m.day === d).map(card).join('')}</ul>
+  </section>`).join('') || '<section class="card"><p class="muted">Define la fecha de la salida para armar el plan de comidas.</p></section>'}
+  ${dates.length ? `<section class="card">
+    <h3>Agregar comida</h3>
+    <form id="add-meal" class="row gap wrap-row">
+      <select name="day">${dates.map((d, i) => `<option value="${d}">Día ${i + 1} · ${fmtDate(d, { weekday: 'short', day: 'numeric' })}</option>`).join('')}</select>
+      <select name="type">${MEAL_ORDER.map((t) => `<option value="${t}">${MEAL_TYPES[t].label}</option>`).join('')}</select>
+      <button class="btn" type="submit">Agregar</button>
+    </form>
+  </section>` : ''}`;
+
+  const rerender = () => { const y = window.scrollY; tabMeals(trip, el); window.scrollTo(0, y); };
+  const find = (id) => trip.meals.find((m) => m.id === id);
+  el.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.meal) {
+      const m = find(t.dataset.meal);
+      if (m.scope === 'p') m.checks = { ...(m.checks || {}), [myId]: t.checked };
+      else if (m.scope === 'c' && myRope) m.checks = { ...(m.checks || {}), [ropeKey(myRope)]: t.checked };
+      else m.checked = t.checked;
+    } else if (t.dataset.detail) {
+      find(t.dataset.detail).detail = t.value.trim();
+      save();
+      return; // sin redibujar mientras se escribe
+    } else if (t.dataset.scope) {
+      const m = find(t.dataset.scope);
+      m.scope = t.value;
+      m.checks = {};
+      m.checked = false;
+    } else if (t.dataset.assignee) {
+      find(t.dataset.assignee).assignee = t.value;
+    } else return;
+    save();
+    rerender();
+  };
+  el.onclick = (e) => {
+    const b = e.target.closest('[data-del-meal]');
+    if (!b) return;
+    const m = find(b.dataset.delMeal);
+    if (!confirm(`¿Quitar ${labels[m.id]}?`)) return;
+    trip.meals = trip.meals.filter((x) => x !== m);
+    save();
+    rerender();
+  };
+  $('#add-meal', el)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    trip.meals.push({ id: uid(), day: f.day, type: f.type, scope: 'p', detail: '', checks: {}, checked: false, assignee: '', custom: true });
+    sortMeals(trip);
+    save();
+    rerender();
   });
 }
 

@@ -6,7 +6,7 @@
 // así dos personas pueden marcar su equipo al mismo tiempo sin pisarse.
 // Firestore guarda los cambios hechos sin señal y los envía al volver la conexión.
 
-export const LISTS = ['gear', 'members', 'ropes', 'cars', 'itinerary'];
+export const LISTS = ['gear', 'members', 'ropes', 'cars', 'itinerary', 'meals'];
 const LOCAL_ONLY = ['weather', 'syncId', 'createdAt'];
 // Nota: `info` (foto, punto de partida, glaciares) y `gpx` sí se comparten.
 
