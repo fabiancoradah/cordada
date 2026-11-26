@@ -13,8 +13,9 @@ teléfono, se puede "instalar" en la pantalla de inicio y sigue funcionando sin 
    - **tipo de salida**: varios días, invernal (temporada o nieve pronosticada), alta montaña (altura o isoterma 0° bajo la cumbre) y glaciar. El encargado puede agregar ruta técnica, esquí o fotografía con un toque.
 2. **Invita por WhatsApp.** Los invitados abren el link y ven toda la información de la salida.
 3. **Cada invitado toca "Voy".** Sus datos salen de *Mi ficha* (se llena una sola vez) y recibe **su lista de equipo** armada según el tipo de salida y el pronóstico (ej. "antiparras: rachas de 65 km/h").
-4. **El grupo se organiza solo.** Cada vez que alguien confirma, el teléfono del encargado arma las cordadas, reparte el equipo común equilibrando el peso y asigna los autos según los cupos de cada ficha. Se puede ajustar a mano.
-5. **Aviso de salida** listo para enviar al club y al contacto de emergencia, con integrantes, RUT, contactos, cordadas, autos, ruta y acceso.
+4. **Horario por día:** con el ritmo, la subida por hora y las paradas, calcula a qué hora se llega a cada campamento, a la cumbre y de vuelta, y avisa si se pasa la hora límite o se hace de noche. Muestra también totales de ida y vuelta y la pendiente media. Se pueden cargar tracks GPX o KML.
+5. **El grupo se organiza solo.** Cada vez que alguien confirma, el teléfono del encargado arma las cordadas, reparte el equipo común equilibrando el peso y asigna los autos según los cupos de cada ficha. Se puede ajustar a mano.
+6. **Aviso de salida** listo para enviar al club y al contacto de emergencia, con integrantes, RUT, contactos, cordadas, autos, ruta y acceso.
 
 Pestañas de una salida: **Salida** (toda la información), **Mi equipo**, **Grupo**, **Clima**, **Mapa** y **Aviso** (solo encargado).
 

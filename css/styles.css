@@ -368,3 +368,15 @@ label.check { display: flex; align-items: center; gap: 8px; color: var(--text); 
 .meal.done .gear-check b { color: var(--good); }
 .meal textarea { min-height: 0; font-size: .95rem; }
 .meal-meta select { width: auto; min-height: 36px; padding: 4px 8px; font-size: .85rem; max-width: 100%; }
+
+/* Horario */
+.sched-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.sched-params .sched-day { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 10px; }
+.sched-day h4 { margin: 0; font-size: 1rem; }
+.unit-input { display: flex; align-items: center; gap: 6px; }
+.unit-input input { width: 100%; }
+label.inline { display: flex; align-items: center; gap: 6px; }
+label.inline input { width: auto; }
+.legs { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.legs li { display: flex; gap: 10px; align-items: baseline; }
+.leg-time { flex: none; min-width: 52px; font-weight: 700; font-variant-numeric: tabular-nums; }

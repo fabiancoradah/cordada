@@ -1,7 +1,8 @@
 import { state, save, saveLocal, hooks, uid, longId, normalize, getTrip, newTrip, deleteTrip, encodeTrip, decodeTrip, importTrip } from './store.js';
 import { CATEGORIES, MODULES, SCOPES, gearProgress, weightByMember, ropesOf, ropeKey, ropeOfMember } from './gear.js';
 import { MODELS, fetchWeather, series, hourlyTimes, wmo, assess, externalLinks, lineChart, wireCharts } from './weather.js';
-import { createMap, parseGPX, drawTrack, profileChart, wireProfile, toDMS } from './map.js';
+import { createMap, parseTrack, trackStats, drawTrack, profileChart, wireProfile, toDMS } from './map.js';
+import { buildSchedule, routeTotals, SCHEDULE_DEFAULTS, hhmm as clock } from './schedule.js';
 import { searchPlaces, placeDetails, surroundings, bestRoute, hikingRoute, elevationAt } from './places.js';
 import { AUTO_MODULES, MANUAL_MODULES, detect, activeModules, syncGear, autoOrganize, recommend } from './auto.js';
 import * as drive from './drive.js';
@@ -460,6 +461,7 @@ async function setStart(trip, pt) {
 
 // --- Salida: toda la información, automática ---
 function tabInfo(trip, el) {
+  const tot = routeTotals(trip);
   const owner = isOwner(trip);
   const mine = myMember(trip);
   const org = ownerOf(trip);
@@ -507,6 +509,7 @@ function tabInfo(trip, el) {
       ${startEle != null ? `<div><dt>Partida</dt><dd>${Math.round(startEle).toLocaleString('es-CL')} m</dd></div>` : ''}
       <div><dt>Distancia (ida)</dt><dd>${s ? `${s.distKm.toFixed(1)} km` : '…'}</dd></div>
       <div><dt>Tiempo (ida)</dt><dd>${s ? hm(s.hours) : '…'}</dd></div>
+      ${tot ? `<div><dt>Ida y vuelta</dt><dd>${tot.km.toFixed(1).replace('.', ',')} km</dd></div><div><dt>Pendiente media</dt><dd>${Math.round(tot.grade)} %</dd></div>` : ''}
       ${d && dates[0] && d.time.includes(dates[0]) ? `<div><dt>Luz del día</dt><dd>${fmtHour(d.sunrise[d.time.indexOf(dates[0])])}–${fmtHour(d.sunset[d.time.indexOf(dates[0])])}</dd></div>` : ''}
     </dl>
     <p class="small muted">${!trip.info?.surroundAt && trip.info?.surroundErr ? 'No se pudo consultar OpenStreetMap en este momento. Se vuelve a intentar solo al abrir la salida.'
@@ -532,6 +535,7 @@ function tabInfo(trip, el) {
   </section>
 
   ${recoCard(trip, owner)}
+  ${scheduleCard(trip, owner)}
 
   <section class="card">
     <div class="row between"><h3>Clima en la cumbre</h3><a href="#/salida/${trip.id}/clima">Detalle →</a></div>
@@ -577,6 +581,17 @@ function tabInfo(trip, el) {
   </section>`;
 
   $('#invite', el)?.addEventListener('click', () => invite(trip));
+  // Horario: el encargado ajusta ritmo, subida, paradas y hora de salida de cada día.
+  $('#sched-form', el)?.addEventListener('change', (e) => {
+    const t = e.target;
+    trip.schedule ||= {};
+    if (t.dataset.day) trip.schedule.starts = { ...(trip.schedule.starts || {}), [t.dataset.day]: t.value };
+    else if (t.name) trip.schedule[t.name] = Number(t.value) || SCHEDULE_DEFAULTS[t.name];
+    save();
+    const y = window.scrollY;
+    tabInfo(trip, el);
+    window.scrollTo(0, y);
+  });
   const opts = (trip.info?.startOptions || []).filter((o) => !start || o.lat !== start.lat || o.lon !== start.lon);
   $$('[data-start]', el).forEach((b) => b.addEventListener('click', () => setStart(trip, opts[b.dataset.start])));
   $('#start-on-map', el)?.addEventListener('click', () => { ui.pickStart = true; });
@@ -669,6 +684,34 @@ function recoCard(trip, owner) {
     <dl class="reco">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${r.tips.length ? `<ul class="reasons small">${r.tips.map((t) => `<li>💡 ${esc(t)}</li>`).join('')}</ul>` : ''}
     <p class="small muted">Sugerencias calculadas con la altura, la ruta y la luz del día. Ajusten según la experiencia del grupo y la reseña de la ruta.</p>
+  </section>`;
+}
+
+function scheduleCard(trip, owner) {
+  const days = buildSchedule(trip);
+  if (!days) return '';
+  const p = { ...SCHEDULE_DEFAULTS, ...(trip.schedule || {}) };
+  const km = (n) => n.toFixed(1).replace('.', ',');
+  const field = (name, label, unit, min, max, step = 1) => `<label>${label}<span class="unit-input"><input type="number" name="${name}" value="${p[name]}" min="${min}" max="${max}" step="${step}" ${owner ? '' : 'disabled'}><span class="small muted">${unit}</span></span></label>`;
+  return `<section class="card">
+    <h3>Horario</h3>
+    <form id="sched-form" class="sched-params" onsubmit="return false">
+      ${field('pace', 'Ritmo en plano', 'min/km', 6, 40)}
+      ${field('climb', 'Subida', 'm/hora', 100, 800, 10)}
+      ${field('pauses', 'Paradas por día', '', 0, 10)}
+      ${field('pauseMin', 'Duración de cada parada', 'min', 0, 120, 5)}
+      ${days.map((d, i) => `<div class="sched-day">
+        <div class="row between wrap-row"><h4>Día ${i + 1} · ${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'short' })}</h4>
+          ${d.legs.length ? `<label class="inline">Salida <input type="time" data-day="${d.date}" value="${esc(d.start)}" ${owner ? '' : 'disabled'}></label>` : ''}</div>
+        ${d.legs.length ? `<ol class="legs">${d.legs.map((l) => `<li>
+          <span class="leg-time">${clock(l.arrive)}</span>
+          <span class="grow">${l.summit ? '⛰️ ' : ''}<b>${esc(l.to)}</b><span class="small muted"> · desde ${esc(l.from)} · ${km(l.km)} km · +${Math.round(l.up).toLocaleString('es-CL')} / −${Math.round(l.down).toLocaleString('es-CL')} m</span></span>
+        </li>`).join('')}</ol>` : '<p class="small muted">Día de reserva (mal tiempo o descanso).</p>'}
+        ${d.lateSummit ? `<p class="alert warn">⚠️ Llegarían a la cumbre después de la hora límite (${esc(d.turnaround)}). Salgan antes o suban el ritmo.</p>` : ''}
+        ${d.dark ? `<p class="alert warn">⚠️ Terminarían después de la puesta de sol (${d.sunset}). Lleven frontal o salgan antes.</p>` : ''}
+      </div>`).join('')}
+    </form>
+    <p class="small muted">Horas de llegada con las paradas incluidas. Bajada a ${p.descend} m/hora. ${owner ? 'Ajusta los valores y el horario se recalcula para todo el grupo.' : 'Los valores los define el encargado.'}</p>
   </section>`;
 }
 
@@ -1185,7 +1228,7 @@ function tabMap(trip, el) {
     <div class="row gap wrap-row top-gap">
       ${isOwner(trip) ? '<button class="btn" id="pick-start">🚩 Elegir punto de partida</button><button class="btn" id="pick">📍 Corregir cumbre</button>' : ''}
       <button class="btn" id="locate">🎯 Mi ubicación</button>
-      ${isOwner(trip) || !trip.syncId ? '<label class="btn">🗂️ Cargar mi GPX<input type="file" id="gpx-file" accept=".gpx,application/gpx+xml" hidden></label>' : ''}
+      ${isOwner(trip) || !trip.syncId ? '<label class="btn">🗂️ Cargar GPX o KML<input type="file" id="gpx-file" accept=".gpx,.kml,application/gpx+xml,application/vnd.google-earth.kml+xml" hidden></label>' : ''}
       ${trip.gpx ? '<button class="btn" id="gpx-dl">⬇️ Descargar GPX</button>' : ''}
     </div>
     <p class="small muted" id="coords">${trip.lat != null ? `Objetivo: ${trip.lat.toFixed(5)}, ${trip.lon.toFixed(5)} · ${toDMS(trip.lat, 'N', 'S')} ${toDMS(trip.lon, 'E', 'O')}` : 'Sin objetivo fijado.'}</p>
@@ -1250,8 +1293,13 @@ function tabMap(trip, el) {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      const g = parseGPX(await file.text());
-      trip.gpx = { name: g.name || file.name.replace(/\.gpx$/i, ''), pts: g.pts, wpts: g.wpts, stats: g.stats };
+      const g = parseTrack(await file.text(), file.name);
+      // Track de ida y vuelta: se usa solo la ida (hasta el punto más alto).
+      const hi = g.pts.reduce((b, p, i) => (p.ele != null && (b < 0 || p.ele > g.pts[b].ele) ? i : b), -1);
+      if (hi > 0 && hi < g.pts.length * 0.9) { g.pts = g.pts.slice(0, hi + 1); g.stats = trackStats(g.pts); }
+      trip.gpx = { name: g.name || file.name.replace(/\.(gpx|kml)$/i, ''), pts: g.pts, wpts: g.wpts, stats: g.stats };
+      const p0 = g.pts[0];
+      if (p0 && trip.info) { trip.info.start = { lat: p0.lat, lon: p0.lon, ele: p0.ele != null ? Math.round(p0.ele) : null, name: 'Inicio del track' }; trip.info.startManual = trip.info.start; }
       // Se guarda una versión liviana de los puntos (máx. ~3000) para no llenar el almacenamiento.
       const step = Math.ceil(g.pts.length / 3000);
       trip.gpx.pts = g.pts.filter((_, i) => i % step === 0 || i === g.pts.length - 1).map((p) => ({ lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6), ele: p.ele == null ? null : Math.round(p.ele) }));

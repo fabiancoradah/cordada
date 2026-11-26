@@ -67,6 +67,39 @@ export function parseGPX(text) {
   return { name, pts, wpts, stats: trackStats(pts) };
 }
 
+// KML (Google Earth, Wikiloc): LineString y gx:Track como track; Point como waypoints.
+export function parseKML(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('El archivo no es un KML válido');
+  const tags = (name) => [...doc.getElementsByTagNameNS('*', name)];
+  const pts = [];
+  for (const ls of tags('LineString')) {
+    const c = ls.getElementsByTagNameNS('*', 'coordinates')[0]?.textContent || '';
+    c.trim().split(/\s+/).forEach((t) => {
+      const [lon, lat, ele] = t.split(',').map(Number);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) pts.push({ lat, lon, ele: Number.isFinite(ele) ? ele : null, name: '' });
+    });
+  }
+  if (!pts.length) {
+    for (const c of tags('coord')) {
+      const [lon, lat, ele] = c.textContent.trim().split(/\s+/).map(Number);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) pts.push({ lat, lon, ele: Number.isFinite(ele) ? ele : null, name: '' });
+    }
+  }
+  const wpts = tags('Placemark').filter((pm) => pm.getElementsByTagNameNS('*', 'Point').length).map((pm) => {
+    const [lon, lat, ele] = (pm.getElementsByTagNameNS('*', 'coordinates')[0]?.textContent || '').trim().split(',').map(Number);
+    return { lat, lon, ele: Number.isFinite(ele) ? ele : null, name: pm.getElementsByTagNameNS('*', 'name')[0]?.textContent || '' };
+  }).filter((w) => Number.isFinite(w.lat));
+  if (!pts.length && !wpts.length) throw new Error('El KML no tiene rutas ni puntos');
+  const name = tags('Document')[0]?.getElementsByTagNameNS('*', 'name')[0]?.textContent || tags('name')[0]?.textContent || '';
+  return { name, pts, wpts, stats: trackStats(pts) };
+}
+
+// Elige el lector según el archivo.
+export function parseTrack(text, filename = '') {
+  return /\.kml$/i.test(filename) || /<kml[\s>]/i.test(text.slice(0, 500)) ? parseKML(text) : parseGPX(text);
+}
+
 const R = 6371000;
 export function haversine(a, b) {
   const rad = Math.PI / 180;
