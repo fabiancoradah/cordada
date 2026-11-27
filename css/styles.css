@@ -380,3 +380,4 @@ label.inline input { width: auto; }
 .legs { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
 .legs li { display: flex; gap: 10px; align-items: baseline; }
 .leg-time { flex: none; min-width: 52px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.photo-btn { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(0 0 0 / 45%); color: #fff; font-size: 1.1rem; cursor: pointer; }

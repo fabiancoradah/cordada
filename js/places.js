@@ -152,6 +152,27 @@ export async function placeDetails(place) {
   return out;
 }
 
+// Foto libre tomada cerca del lugar (Wikimedia Commons), para cerros sin foto en Wikipedia.
+export async function commonsPhotoNear(lat, lon, name = '') {
+  const u = new URL('https://commons.wikimedia.org/w/api.php');
+  Object.entries({
+    action: 'query', generator: 'geosearch', ggscoord: `${lat}|${lon}`, ggsradius: 10000, ggsnamespace: 6, ggslimit: 50,
+    prop: 'imageinfo', iiprop: 'url|size|mime', iiurlwidth: 900, format: 'json', origin: '*',
+  }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const pages = Object.values((await getJSON(u)).query?.pages || {});
+  const words = norm(name).split(/\s+/).filter((w) => w.length > 3);
+  const skip = /map|mapa|logo|plano|diagram|sign|letrero|cartel|panel/i;
+  const scored = pages.map((pg) => {
+    const ii = pg.imageinfo?.[0];
+    if (!ii || ii.mime !== 'image/jpeg' || skip.test(pg.title) || ii.width < 800 || ii.width < ii.height) return null;
+    const title = norm(pg.title);
+    const named = words.some((w) => title.includes(w));
+    // Prefiere fotos con el nombre del cerro y las más cercanas (el orden de geosearch es por distancia).
+    return { url: ii.thumburl || ii.url, score: (named ? 100 : 0) - (pg.index || 0) };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+  return scored[0]?.url || null;
+}
+
 // Modelo digital de elevación (~90 m). Subestima un poco las cumbres agudas.
 export async function elevationAt(lat, lon) {
   const d = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);

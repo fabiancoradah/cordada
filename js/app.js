@@ -3,7 +3,7 @@ import { CATEGORIES, MODULES, SCOPES, gearProgress, weightByMember, ropesOf, rop
 import { MODELS, fetchWeather, series, hourlyTimes, wmo, assess, externalLinks, lineChart, wireCharts } from './weather.js';
 import { createMap, parseTrack, trackStats, drawTrack, profileChart, wireProfile, toDMS } from './map.js';
 import { buildSchedule, routeTotals, SCHEDULE_DEFAULTS, hhmm as clock } from './schedule.js';
-import { searchPlaces, placeDetails, surroundings, bestRoute, hikingRoute, elevationAt } from './places.js';
+import { searchPlaces, placeDetails, commonsPhotoNear, surroundings, bestRoute, hikingRoute, elevationAt } from './places.js';
 import { AUTO_MODULES, MANUAL_MODULES, detect, activeModules, syncGear, autoOrganize, recommend } from './auto.js';
 import * as drive from './drive.js';
 import { MEAL_TYPES, MEAL_ORDER, mealLabels, sortMeals, syncMeals } from './meals.js';
@@ -190,6 +190,8 @@ function wireInstall() {
 
 // ---------- Inicio ----------
 function renderHome() {
+  // Busca en segundo plano la portada de salidas que aún no tienen foto.
+  state.trips.filter((t) => !t.info?.photo && t.info?.photoTry !== 2 && canAuto(t)).forEach((t) => enrich(t));
   const p = profile();
   const trips = [...state.trips].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const upcoming = trips.filter((t) => (t.endDate || t.date || '9999') >= todayStr());
@@ -356,9 +358,14 @@ const enriching = new Set();
 async function enrich(trip, { force = false } = {}) {
   if (enriching.has(trip.id) || trip.lat == null) return;
   enriching.add(trip.id);
-  const refresh = () => { saveLocal(); if (location.hash.startsWith(`#/salida/${trip.id}/`)) rerenderTab(trip); };
+  const refresh = () => {
+    saveLocal();
+    if (location.hash.startsWith(`#/salida/${trip.id}/`)) rerenderTab(trip);
+    else if (!location.hash || location.hash === '#/') renderHome();
+  };
   try {
     const tasks = [];
+    let detailsP = null;
     // Pronóstico: local en cada teléfono.
     if (force || !trip.weather || Date.now() - new Date(trip.weather.fetchedAt) > 3 * 3600e3) {
       tasks.push(fetchWeather(trip).then((w) => { trip.weather = w; }).catch(() => {}));
@@ -366,10 +373,20 @@ async function enrich(trip, { force = false } = {}) {
     if (canAuto(trip)) {
       trip.info ||= {};
       if (force || !trip.info.detailsAt) {
-        tasks.push(placeDetails({ ...trip.info, lat: trip.lat, lon: trip.lon, altitude: trip.altitude }).then((d) => {
+        tasks.push(detailsP = placeDetails({ ...trip.info, lat: trip.lat, lon: trip.lon, altitude: trip.altitude }).then((d) => {
           Object.assign(trip.info, { photo: d.photo || trip.info.photo || null, description: d.description || trip.info.description || null, wikipediaUrl: d.wikipediaUrl || null, detailsAt: Date.now() });
           if (!trip.altitude && d.altitude) { trip.altitude = d.altitude; trip.info.altitudeEstimated = !!d.altitudeEstimated; }
         }).catch(() => {}));
+      }
+      // Sin foto de Wikipedia: busca una foto libre tomada cerca (una vez).
+      if (!trip.info.photo && trip.info.photoTry !== 2) {
+        tasks.push((async () => {
+          if (detailsP) await detailsP; // espera a Wikipedia por si trae foto
+          if (trip.info.photo) return;
+          const url = await commonsPhotoNear(trip.lat, trip.lon, trip.peak || trip.name).catch(() => null);
+          if (url) trip.info.photo = url;
+          trip.info.photoTry = 2;
+        })());
       }
       // v3: compara varios puntos de partida; reintenta si antes no encontró ninguno.
       const retry = !trip.info.start && Date.now() - (trip.info.surroundAt || trip.info.surroundErr || 0) > 10 * 60e3;
@@ -485,6 +502,7 @@ function tabInfo(trip, el) {
       <p>${fmtDate(trip.date, { weekday: 'long', day: 'numeric', month: 'long' })}${trip.endDate ? ` → ${fmtDate(trip.endDate, { weekday: 'long', day: 'numeric', month: 'long' })}` : ''}</p>
       <p class="small">Organiza ${esc(org?.name || '—')}${org?.phone ? ` · <a href="https://wa.me/${esc(waNumber(org.phone))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>
     </div>
+    ${owner ? '<label class="photo-btn" title="Cambiar foto de portada">📷<input type="file" id="cover-file" accept="image/*" hidden></label>' : ''}
   </section>
 
   ${!owner && mine ? installCard() : ''}
@@ -581,6 +599,19 @@ function tabInfo(trip, el) {
   </section>`;
 
   $('#invite', el)?.addEventListener('click', () => invite(trip));
+  $('#cover-file', el)?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      trip.info.photo = await shrinkPhoto(file);
+      trip.info.photoCustom = true;
+      save();
+      tabInfo(trip, el);
+      toast('Foto de portada actualizada');
+    } catch {
+      toast('No se pudo usar esa foto');
+    }
+  });
   // Horario: el encargado ajusta ritmo, subida, paradas y hora de salida de cada día.
   $('#sched-form', el)?.addEventListener('change', (e) => {
     const t = e.target;
@@ -713,6 +744,24 @@ function scheduleCard(trip, owner) {
     </form>
     <p class="small muted">Horas de llegada con las paradas incluidas. Bajada a ${p.descend} m/hora. ${owner ? 'Ajusta los valores y el horario se recalcula para todo el grupo.' : 'Los valores los define el encargado.'}</p>
   </section>`;
+}
+
+// Achica la foto (máx. 900 px, JPEG) para que viaje dentro de la salida sincronizada.
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 900 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 const andesSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(`site:andeshandbook.org ${q}`)}`;
