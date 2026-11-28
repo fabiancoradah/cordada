@@ -156,6 +156,19 @@ export const MODULES = {
       ['Kit de reparación de esquí', 'Técnico', 'g', 200],
     ],
   },
+  snow: {
+    label: 'Nieve en la ruta',
+    icon: '🌨️',
+    items: [
+      ['Crampones', 'Técnico', 'p', 900],
+      ['Piolet', 'Técnico', 'p', 450],
+      ['Botas impermeables aptas para crampones', 'Mochila y calzado', 'p', 0],
+      ['Polainas', 'Ropa', 'p', 250],
+      ['Rosetas de nieve para los bastones', 'Técnico', 'p', 40],
+      ['Lentes de sol cat. 4 (reflejo de la nieve)', 'Seguridad y botiquín', 'p', 50],
+      ['Guantes impermeables', 'Ropa', 'p', 150],
+    ],
+  },
   winter: {
     label: 'Invernal',
     icon: '❄️',

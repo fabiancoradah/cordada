@@ -5,7 +5,7 @@ import { uid } from './store.js';
 import { syncMeals } from './meals.js';
 
 // Módulos que la app puede decidir sola; el resto lo marca el encargado.
-export const AUTO_MODULES = ['camp', 'winter', 'alpine', 'glacier'];
+export const AUTO_MODULES = ['camp', 'snow', 'winter', 'alpine', 'glacier'];
 export const MANUAL_MODULES = ['rock', 'ice', 'ski', 'photo'];
 
 const month = (d) => Number(d.slice(5, 7));
@@ -28,6 +28,8 @@ export function weatherFacts(trip) {
     precip: sum('precipitation'),
     snow: sum('snowfall'),
     fzMin: Math.min(...pick('freezing_level_height')),
+    // Nieve en el suelo (m → cm), máximo entre modelos.
+    snowDepth: Math.max(0, ...pick('snow_depth')) * 100,
   };
 }
 
@@ -67,6 +69,14 @@ export function detect(trip) {
   if (alt >= 4000) out.alpine = `Sobre ${(4000).toLocaleString('es-CL')} m de altura`;
   else if (alt >= 3000 && out.winter && !out.alpine) out.alpine = 'Altura con nieve';
   if (trip.info?.glacier && alt >= 3000) out.glacier = 'Hay glaciares a menos de 3 km de la cumbre';
+  // Nieve en el terreno: la que dice el pronóstico o la que suele quedar en primavera.
+  if (f && f.snowDepth >= 5) out.snow = `El pronóstico indica ${Math.round(f.snowDepth)} cm de nieve en el suelo`;
+  else if (f && f.snow >= 1) out.snow = `Nevadas pronosticadas (${Math.round(f.snow)} cm)`;
+  else if (trip.date && south && Math.abs(trip.lat ?? -33) < 42) {
+    const m = month(trip.date);
+    // Andes centrales: sobre ~2.500 m queda nieve en primavera; sobre ~3.500 m, hasta diciembre.
+    if ((m >= 6 && m <= 11 && alt >= 2500) || (m === 12 && alt >= 3500)) out.snow = 'Es probable que quede nieve en la ruta en esta época';
+  }
   return out;
 }
 
@@ -96,6 +106,7 @@ export function weatherGear(trip) {
     add('Pantalón impermeable', 'Ropa', `${f.precip.toFixed(1)} mm de precipitación`, 350);
   }
   if (f.snow >= 1) add('Polainas', 'Ropa', `${Math.round(f.snow)} cm de nieve`, 250);
+  if (f.snowDepth >= 30) add('Raquetas de nieve', 'Técnico', `${Math.round(f.snowDepth)} cm de nieve en el suelo`, 1800);
   if (f.gust >= 45) {
     add('Antiparras / máscara de viento', 'Ropa', `rachas de ${Math.round(f.gust)} km/h`, 150);
     add('Buff o balaclava', 'Ropa', `rachas de ${Math.round(f.gust)} km/h`, 80);
@@ -304,6 +315,7 @@ export function recommend(trip) {
   const mods = trip.modules || [];
   const key = [];
   if (mods.includes('alpine') || mods.includes('winter')) key.push('crampones', 'piolet', 'casco');
+  if (mods.includes('snow')) key.push('crampones', 'piolet', 'polainas');
   if (mods.includes('glacier')) key.push('cuerda y equipo de rescate en grieta');
   if (mods.includes('ski') || (mods.includes('winter') && alt < 4000)) key.push('ARVA, pala y sonda');
   if (alt >= 3500) key.push('lentes cat. 4', 'ropa de pluma');

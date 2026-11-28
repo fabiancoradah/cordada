@@ -18,6 +18,7 @@ const HOURLY = [
   'freezing_level_height',
   'weather_code',
   'wind_speed_500hPa',
+  'snow_depth',
 ];
 
 const DAILY = [
